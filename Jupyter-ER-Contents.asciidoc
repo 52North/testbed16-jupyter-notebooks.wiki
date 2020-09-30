@@ -80,7 +80,7 @@ The chaining of the Notebooks has been established using the following technolog
 
 * Papermill to externally parameterize Notebooks
 * Scrapbook to extract outputs from an executed Notebooks
-* CWL (i.e. cwl-runner) for the exection of the workflow, including input and output transfer
+* CWL (i.e. cwl-runner) for the execution of the workflow, including input and output transfer
 
 The CWL definition that has been developed for the orchestration of the three Notebooks is presented in Listing x.
 
