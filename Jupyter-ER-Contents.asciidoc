@@ -78,11 +78,167 @@ The Notebook code is available at https://github.com/52North/testbed16-jupyter-n
 
 The chaining of the Notebooks has been established using the following technologies:
 
-* Papermill to externally parameterize of Notebooks
+* Papermill to externally parameterize Notebooks
 * Scrapbook to extract outputs from an executed Notebooks
 * CWL (i.e. cwl-runner) for the exection of the workflow, including input and output transfer
 
-Execution workflow CWL: https://github.com/52North/testbed16-jupyter-notebooks/blob/master/workflow_water_masks/workflow.cwl
+The CWL definition that has been developed for the orchestration of the three Notebooks is presented in Listing x.
+
+_Listing x: CWL for the Full Notebook Orchestration_
+
+[source]
+----
+#!/usr/bin/env cwl-runner
+cwlVersion: v1.0
+class: Workflow
+inputs:
+  nb1_input_notebook: File
+  nb1_output_notebook: string
+  nb2_input_notebook: File
+  nb2_output_notebook: string
+  nb3_input_notebook: File
+  nb3_output_notebook: string
+  parameters: File
+
+outputs: 
+  nb1_output_notebook:
+    type: File
+    streamable: false
+    outputSource: nb1_execute/output_0
+  nb1_output:
+    type: 
+      type: array
+      items: string
+    streamable: false
+    outputSource: nb1_parse/files
+
+  nb2_output_notebooks:
+    type: 
+      type: array
+      items: File
+    streamable: false
+    outputSource: nb2_execute/output_notebook
+  nb2_output_results:
+    type:
+      type: array
+      items: File
+    streamable: false
+    outputSource: nb2_execute/floodmask
+
+  nb3_output_notebook:
+    type: File
+    streamable: false
+    outputSource: nb3_execute/output_notebook
+  nb3_aggregated_floodmask:
+    type: File
+    streamable: false
+    outputSource: nb3_execute/floodmask
+
+requirements:
+  SubworkflowFeatureRequirement: {}
+  ScatterFeatureRequirement: {}
+
+steps:
+  nb1_execute:
+    run: nb1_request/nb1.cwl
+    in:
+      nb1_input_notebook: nb1_input_notebook
+      nb1_output_notebook: nb1_output_notebook
+      parameters: parameters
+    out: [output_0]
+
+  nb1_parse:
+    in: 
+      input_nb: nb1_execute/output_0
+    out: [files]
+    run:
+      class: CommandLineTool
+      baseCommand: ["python3", "parse.py"]
+      requirements:
+        InlineJavascriptRequirement: {}
+        InitialWorkDirRequirement:
+          listing:
+            - entryname: parse.py
+              entry: |
+                import scrapbook as sb
+                nb = sb.read_notebook("$(inputs.input_nb.path)")
+                print(','.join(list(nb.scrap_dataframe["data"])[0]))
+
+      stdout: message
+
+      inputs: 
+        input_nb:
+          type: File
+
+      outputs: 
+        files:
+          type: 
+            type: array
+            items: string
+          outputBinding:
+            glob: message
+            loadContents: true
+            outputEval: $(self[0].contents.replace('\n','').split(','))
+    
+  nb2_execute:
+    run: nb2_download_classify/nb2.cwl
+    scatter: parameters
+    in:
+      nb2_input_notebook: nb2_input_notebook
+      nb2_output_notebook: nb2_output_notebook
+      parameters: nb1_parse/files
+    out: [output_notebook, floodmask]
+
+  nb3_execute:
+    run: nb3_aggregate/nb3.cwl
+    in:
+      nb3_input_notebook: nb3_input_notebook
+      nb3_output_notebook: nb3_output_notebook
+      floodmasks_geotiff: nb2_execute/floodmask
+    out: [output_notebook, floodmask]
+----
+
 
 === ADES Integration
 
+The ADES implementations of the other participants support the execution of CWL definitions. The integration therefore is straightforward. In addition to the above presented CWL defintion, each Notebook was accompanied with an individual CWL definition, making the Notebook integratable individually. An example CWL for Notebook #1 is presented in Listing x.
+
+_Listing x: CWL for Notebook step #1_
+
+[source]
+----
+#!/usr/bin/env cwl-runner
+cwlVersion: v1.0
+class: CommandLineTool
+baseCommand: papermill
+
+hints:
+  DockerRequirement:
+    dockerPull: workflow_water_masks_nb1request:latest
+
+inputs: 
+  nb1_input_notebook:
+    type: File
+    inputBinding:
+      position: 1
+  nb1_output_notebook:
+    default: output.ipynb
+    type: string
+    inputBinding:
+      position: 2
+      separate: true
+      shellQuote: true
+    streamable: false
+  parameters:
+    type: File
+    inputBinding:
+      position: 3
+      prefix: -f
+
+outputs: 
+  output_0:
+    outputBinding:
+      glob: $(inputs.nb1_output_notebook)
+    streamable: false
+    type: File
+----
