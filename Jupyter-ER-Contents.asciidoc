@@ -1,0 +1,71 @@
+== 52°North Jupyter Notebook Environment
+
+52°North targeted the implementation of three Jupyter Notebooks which combined form a singular use cases. The split into sub-processes was motivated by the fact that certain steps can be parallelized (e.g. satellite scene pre-processing). This section describes the use cases, the implementation, the orchestration of the Notebooks as well as their publication on ADES instances, making them available as OGC API Processes.
+
+=== Use Cases
+
+The mapping of water masks in flooding situations (e.g. for river gauges affected by severe weather events) is a valuable application of Sentinel-1 SAR data. Emergency response is highly interested in the intensity and duration of floods to address flood-related damage events. In addition, the flooding history needs to be documented so that detailed information about the occurrence, frequency and duration of flooding events for the affected areas is available. This information can be used, for example, to validate flood risk assessments and planning.
+
+=== Implementation
+
+The overall process is divided into three individual steps, all represented by a dedicated notebook:
+
+1. The discovery of relevant S1 scenes (based on time and area of interest)
+2. The binary classification of S1 scenes (no water vs. water)
+3. an aggregation of all scenes into one GeoTIFF with the count of water occurrences by pixel
+
+The overall result of the process is a raster image that allows the detection of flooded areas based on the different pixel values:
+
+* `x >= 0.9` value pixels --> persistent water body
+* `0.1 < x < 0.9` value pixels --> candidate for a flooded area
+
+**#1 Data Discovery Notebook**
+
+The first Notebook is responsible for discovery and download of the relevant Sentinel-1 scenes. Two inputs are required:
+
+* area of interest (as WKT)
+* start and end date of interest (as ISO8601 date-time)
+
+The Notebook creates a sole output:
+
+* array of Sentintel-1 product identifiers
+
+The Notebook code is available at https://github.com/52North/testbed16-jupyter-notebooks/blob/master/workflow_water_masks/nb1_request/nb1.ipynb
+
+**#2 Scene Classification Notebook**
+
+The second Notebook is responsible for doing the image classification using the Sentinel-1 backscatter values. The implementation is based on "snappy" which is the Python library of the ESA SNAP toolbox. It takes up the outputs of Notebook #1 and applies. In particular, this process step only uses one entry of the output array. Thus, in an orchestrated workflow this Notebooks will be executed multiple times in parallel respectively for each entry of the Sentintel-1 product identifiers.
+
+The individual steps of this notebook are describes in the following. The first aspect is the pre-processing using "snappy". It includes the application of the Orbit files, radiometric calibration, subsetting to the area of interest as well as Speckle filtering and terrain correction. Finally, the water pixel classification is applied: using "Multi-Otsu Thresholding", a threshold backscatter value is identified which is used to separate pixels between "water" and "no water".
+
+The Notebook creates a sole output:
+
+* a GeoTIFF representing water areas using boolean values (0 = no water, 1 = water)
+
+The Notebook code is available at https://github.com/52North/testbed16-jupyter-notebooks/blob/master/workflow_water_masks/nb2_download_classify/nb2.ipynb
+
+**#3 Flood Mask Aggregation Notebook**
+
+The first Notebook is responsible for discovery and download of the relevant Sentinel-1 scenes. Two inputs are required:
+
+* area of interest (as WKT)
+* start and end date of interest (as ISO8601 date-time)
+
+The Notebook creates a sole output:
+
+* array of Sentintel-1 product identifiers
+
+The Notebook code is available at https://github.com/52North/testbed16-jupyter-notebooks/blob/master/workflow_water_masks/nb3_aggregate/nb3.ipynb
+
+=== Orchestration
+
+The chaining of the Notebooks has been established using the following technologies:
+
+* Papermill to externally parameterize of Notebooks
+* Scrapbook to extract outputs from an executed Notebooks
+* CWL (i.e. cwl-runner) for the exection of the workflow, including input and output transfer
+
+Execution workflow CWL: https://github.com/52North/testbed16-jupyter-notebooks/blob/master/workflow_water_masks/workflow.cwl
+
+=== ADES Integration
+
